@@ -53,9 +53,11 @@
     <label for="notext">屆數寫法（自動帶入，可自己改）</label><input type="text" id="notext" value="30" maxlength="6" autocomplete="off">
     <label for="name">姓名</label><input type="text" id="name" value="郭國義" maxlength="8" autocomplete="off">
 
-    <label for="zoom">照片放大</label><input type="range" id="zoom" min="100" max="300" value="100">
+    <label for="zoom">照片放大</label><input type="range" id="zoom" min="100" max="400" value="100">
     <p class="hint">在右邊的圖上按住拖曳，可以移動照片位置。</p>
 
+    <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="guide" checked style="width:auto"> 顯示頭型框（只在預覽，不會印出來）</label>
+    <p class="hint">拖曳、放大照片，把人臉（頭頂到下巴、兩耳之間）調整在兩個紅色橢圓框之間，每張照片的人就一樣大。手機可用兩指縮放。</p>
     <label for="size">輸出大小</label>
     <select id="size"><option value="2480">A4 高畫質（2480×3508，300dpi）</option><option value="1754">A4 一般（1754×2480，150dpi）</option></select>
 
@@ -135,11 +137,45 @@ function drawBlock(ctx, s, text, x0, pitch, cy, charH, maxW) {
   ctx.strokeStyle = 'rgb(0,0,255)'; ctx.lineWidth = fat; chars.forEach((c, i) => { ctx.strokeText(c, xs[i], base); ctx.fillText(c, xs[i], base); });
   if (document.fonts && !document.fonts.check(`800 40px "Chiron GoRound TC"`, text)) document.fonts.load(`800 40px "Chiron GoRound TC"`, text).then(() => { if (!drawBlock.busy) { drawBlock.busy = 1; redraw(); drawBlock.busy = 0; } }, () => {});
 }
+// 原圖字型＝華康隸書體W7（付費字型，網頁不能內建）。裝置有裝就照原圖規格排：
+// 左塊 145 級不變形、字距 145.2、左緣 67、中心高 2257；姓名 281.5 級水平縮 81.1%、字距 230.3、左緣 988、中心高 2305；白邊 5。
+const DFLI = '"華康隸書體W7","DFLiShuW7-B5","DFPLiShuW7-B5"';
+let _hasLi = null;
+function hasLiShu() {
+  if (_hasLi !== null) return _hasLi;
+  const c = document.createElement('canvas').getContext('2d'), w = f => { c.font = `100px ${f}`; return c.measureText('第屆會長國').width + '/' + c.measureText('國').actualBoundingBoxAscent; };
+  _hasLi = w(DFLI + ',monospace') !== w('monospace') && w(DFLI + ',serif') !== w('serif'); return _hasLi;
+}
+function drawLiBlock(ctx, s, text, size, xs, left, pitch, cy, maxW) {
+  const chars = Array.from(text); if (!chars.length) return;
+  const k = Math.min(1, maxW / (pitch * (chars.length - 1) + size * xs));
+  ctx.save(); ctx.font = `${size * s * k}px ${DFLI}`; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+  const m = ctx.measureText('國'), base = cy * s + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+  const first = ctx.measureText(chars[0]), x0 = left * s + first.actualBoundingBoxLeft * xs;      // 第一個字的墨色左緣對到 left
+  ctx.lineJoin = 'round'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 10 * s * k / Math.min(1, xs); ctx.fillStyle = 'rgb(0,0,255)';
+  const put = fn => chars.forEach((c, i) => { ctx.save(); ctx.translate(x0 + pitch * s * k * i, base); ctx.scale(xs, 1); fn(c); ctx.restore(); });
+  put(c => ctx.strokeText(c, 0, 0)); put(c => ctx.fillText(c, 0, 0)); ctx.restore();
+}
 function drawPresident(ctx, s, title, name) {
+  const n = Array.from(name).length;
+  if (hasLiShu()) {
+    drawLiBlock(ctx, s, title, 145, 1, 67, 145.2, 2257, 780);
+    drawLiBlock(ctx, s, name, 281.5, 0.811, n >= 3 ? 988 : 988 + (3 - n) * 230.3 / 2, 230.3, 2305, 1754 - 30 - 988);
+    return;
+  }
   drawBlock(ctx, s, title, 67, 147, 2257, 105, 780);
-  const n = Array.from(name).length, w = 661;
   const x0 = n >= 3 ? 988 : 988 + (3 - n) * 237 / 2;                       // 兩個字就置中在原本三個字的範圍
   drawBlock(ctx, s, name, x0, 237, 2301, 199, n > 3 ? 1754 - 40 - 988 : 760);
+}
+// 頭型框（只畫在預覽，不會輸出）：量自原圖。主席＝頭頂 162、下巴 1296、中心 840、兩耳寬 945；會長＝頭頂 59、下巴 950、中心 875、兩耳寬 670。
+const HEAD = { '主席': { top: 162, chin: 1296, cx: 840, w: 945 }, '會長': { top: 59, chin: 950, cx: 875, w: 670 } };
+function drawGuide(ctx, s) {
+  const g = HEAD[$('role').value]; if (!g || !$('guide').checked) return;
+  const cx = g.cx * s, cy = (g.top + g.chin) / 2 * s, rx = g.w / 2 * s, ry = (g.chin - g.top) / 2 * s;
+  ctx.save(); ctx.strokeStyle = 'rgba(235,50,50,.95)'; ctx.lineWidth = 5 * s;
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx * 0.94, ry * 0.94, 0, 0, Math.PI * 2); ctx.stroke();          // 內圈實線：臉至少這麼大
+  ctx.setLineDash([20 * s, 14 * s]); ctx.beginPath(); ctx.ellipse(cx, cy, rx * 1.06, ry * 1.06, 0, 0, Math.PI * 2); ctx.stroke();   // 外圈虛線：臉最多這麼大
+  ctx.restore();
 }
 // 屆數國字寫法：照原圖用 廿／卅／卌（例：40→卌、41→卌一、25→廿五）
 function cnNo(n) {
@@ -149,7 +185,7 @@ function cnNo(n) {
   return n >= 100 ? String(n) : head + (ones ? d[ones] : '');
 }
 
-function render(canvas) {
+function render(canvas, guide) {
   const W = canvas.width, H = canvas.height, s = W / A4.w, ctx = canvas.getContext('2d');
   ctx.fillStyle = '#c9d3d6'; ctx.fillRect(0, 0, W, H);
   if (img) {
@@ -164,6 +200,7 @@ function render(canvas) {
     ctx.fillText('照片會鋪滿這一頁', W / 2, H * 0.4);
   }
   const role = $('role').value, name = $('name').value.trim(), notext = $('notext').value.trim();
+  if (guide) drawGuide(ctx, s);
   if (role === '會長') { drawPresident(ctx, s, `第${notext}屆會長`, name); return; }
   const b = BOX.border * s;
   ctx.fillStyle = '#000'; ctx.fillRect(BOX.x0 * s - b, BOX.y0 * s - b, (BOX.x1 - BOX.x0) * s + 2 * b, (BOX.y1 - BOX.y0) * s + 2 * b);
@@ -171,7 +208,7 @@ function render(canvas) {
   drawLine(ctx, `第${notext}屆${role}`, s, (BOX.y0 + 55) * s, 106 * s, 562 * s);
   drawLine(ctx, name, s, (BOX.y0 + 211) * s, 104 * s, (Array.from(name).length <= 3 ? 338 : 480) * s);
 }
-const redraw = () => render(cv);
+const redraw = () => render(cv, true);
 
 $('photo').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
@@ -184,7 +221,7 @@ let notextTouched = false;
 const autoNo = () => { if (!notextTouched) $('notext').value = $('role').value === '會長' ? cnNo($('no').value) : $('no').value.trim(); };
 $('notext').addEventListener('input', () => { notextTouched = true; redraw(); });
 ['no', 'role'].forEach(id => $(id).addEventListener('input', () => { notextTouched = false; autoNo(); redraw(); }));
-['name', 'zoom'].forEach(id => $(id).addEventListener('input', redraw));
+['name', 'zoom', 'guide'].forEach(id => $(id).addEventListener('input', redraw));
 
 // 拖曳移動照片
 let drag = null;
@@ -199,6 +236,11 @@ cv.addEventListener('pointermove', e => {
   redraw();
 });
 ['pointerup', 'pointercancel'].forEach(t => cv.addEventListener(t, () => { drag = null; cv.classList.remove('drag'); }));
+// 手機兩指縮放
+let pinch = null;
+cv.addEventListener('touchstart', e => { if (e.touches.length === 2) { const [a, b] = e.touches; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: +$('zoom').value }; drag = null; e.preventDefault(); } }, { passive: false });
+cv.addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); $('zoom').value = Math.max(100, Math.min(400, Math.round(pinch.z * d / pinch.d))); redraw(); e.preventDefault(); } }, { passive: false });
+cv.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = null; });
 
 // 下載：有下載功能就存檔；沒有就把成品顯示成圖片讓人長按／右鍵另存
 $('save').addEventListener('click', async () => {
