@@ -53,8 +53,8 @@
     <label for="notext">屆數寫法（自動帶入，可自己改）</label><input type="text" id="notext" value="30" maxlength="6" autocomplete="off">
     <label for="name">姓名</label><input type="text" id="name" value="郭國義" maxlength="8" autocomplete="off">
 
-    <label for="zoom">照片放大</label><input type="range" id="zoom" min="100" max="400" value="100">
-    <p class="hint">在右邊的圖上按住拖曳，可以移動照片位置。</p>
+    <label for="zoom">照片縮放</label><input type="range" id="zoom" min="30" max="400" value="100">
+    <p class="hint">在右邊的圖上按住拖曳，照片可以自由移動；拉桿或兩指可縮小放大。照片沒蓋到的地方會是淺灰藍底色。</p>
 
     <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="guide" checked style="width:auto"> 顯示頭型框（只在預覽，不會印出來）</label>
     <p class="hint">拖曳、放大照片，把人臉（頭頂到下巴、兩耳之間）調整在兩個紅色橢圓框之間，每張照片的人就一樣大。手機可用兩指縮放。</p>
@@ -81,7 +81,7 @@ const GREEN = 'rgb(34,206,0)';
 const KAI = '"EduKai","DFKai-SB","標楷體","BiauKai TC","BiauKai","Kaiti TC","KaiTi",serif';
 const $ = id => document.getElementById(id);
 const cv = $('cv');
-let img = null, pos = { x: 0.5, y: 0.35 };   // 照片置中點（0～1），預設偏上讓臉在上半
+let img = null, pos = { x: 0, y: 0 };   // 照片中心相對 A4 中心的位移（A4 1754×2480 的單位）；可自由拖到任何位置
 
 // 字級與粗細量自原圖：「國」字 77×90（150dpi）；筆畫比不加粗略粗 → 描邊 0.6px（每邊 0.3px）。
 // 數字在原圖是宋體樣式、高 86（跟國字差不多高、底比國字高 5），所以數字另用宋體、另算大小。
@@ -192,7 +192,7 @@ function render(canvas, guide) {
     const zoom = +$('zoom').value / 100;
     const k = Math.max(W / img.width, H / img.height) * zoom;
     const dw = img.width * k, dh = img.height * k;
-    const dx = (W - dw) * pos.x, dy = (H - dh) * pos.y;
+    const dx = (W - dw) / 2 + pos.x * s, dy = (H - dh) / 2 + pos.y * s;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, dx, dy, dw, dh);
   } else {
@@ -213,7 +213,7 @@ const redraw = () => render(cv, true);
 $('photo').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
   const url = URL.createObjectURL(f), im = new Image();
-  im.onload = () => { img = im; pos = { x: 0.5, y: 0.35 }; $('zoom').value = 100; $('photoname').textContent = '已選：' + f.name; redraw(); };
+  im.onload = () => { img = im; pos = { x: 0, y: 0 }; $('zoom').value = 100; $('photoname').textContent = '已選：' + f.name; redraw(); };
   im.onerror = () => { $('photoname').textContent = '這個檔案開不起來，請換 JPG 或 PNG。'; };
   im.src = url;
 });
@@ -228,18 +228,15 @@ let drag = null;
 cv.addEventListener('pointerdown', e => { if (!img) return; drag = { x: e.clientX, y: e.clientY, px: pos.x, py: pos.y }; cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); });
 cv.addEventListener('pointermove', e => {
   if (!drag) return;
-  const r = cv.getBoundingClientRect(), zoom = +$('zoom').value / 100;
-  const k = Math.max(cv.width / img.width, cv.height / img.height) * zoom;
-  const slackX = (img.width * k - cv.width) * (r.width / cv.width), slackY = (img.height * k - cv.height) * (r.height / cv.height);
-  if (slackX > 1) pos.x = Math.min(1, Math.max(0, drag.px - (e.clientX - drag.x) / slackX));
-  if (slackY > 1) pos.y = Math.min(1, Math.max(0, drag.py - (e.clientY - drag.y) / slackY));
+  const r = cv.getBoundingClientRect(), u = A4.w / r.width;          // 螢幕 1px ＝ A4 幾個單位
+  pos.x = drag.px + (e.clientX - drag.x) * u; pos.y = drag.py + (e.clientY - drag.y) * u;
   redraw();
 });
 ['pointerup', 'pointercancel'].forEach(t => cv.addEventListener(t, () => { drag = null; cv.classList.remove('drag'); }));
 // 手機兩指縮放
 let pinch = null;
 cv.addEventListener('touchstart', e => { if (e.touches.length === 2) { const [a, b] = e.touches; pinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: +$('zoom').value }; drag = null; e.preventDefault(); } }, { passive: false });
-cv.addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); $('zoom').value = Math.max(100, Math.min(400, Math.round(pinch.z * d / pinch.d))); redraw(); e.preventDefault(); } }, { passive: false });
+cv.addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { const [a, b] = e.touches; const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); $('zoom').value = Math.max(30, Math.min(400, Math.round(pinch.z * d / pinch.d))); redraw(); e.preventDefault(); } }, { passive: false });
 cv.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = null; });
 
 // 下載：有下載功能就存檔；沒有就把成品顯示成圖片讓人長按／右鍵另存
